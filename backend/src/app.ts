@@ -1,45 +1,38 @@
-import { randomUUID } from "node:crypto";
+import cookieParser from "cookie-parser";
 import cors from "cors";
-import express, { type ErrorRequestHandler } from "express";
+import express from "express";
 import helmet from "helmet";
+import swaggerUi from "swagger-ui-express";
 import { env } from "./config/env.js";
-import { logger } from "./config/logger.js";
-import { healthRouter } from "./routes/health.routes.js";
+import { openapi } from "./config/openapi.js";
+import { errorHandler, notFound, requestContext } from "./middlewares/index.js";
+import { createHealthRouter } from "./routes/index.js";
 
-export const app = express();
+export function createApp(checkReadiness?: () => Promise<boolean>) {
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(requestContext);
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: env.NODE_ENV === "production" ? {} : { upgradeInsecureRequests: null },
+    },
+  }));
+  app.use(cors({
+    origin: env.FRONTEND_ORIGIN,
+    credentials: true,
+    exposedHeaders: ["X-Request-ID"],
+  }));
+  app.use(express.json({ limit: "32kb" }));
+  app.use(cookieParser());
 
-app.use((_request, response, next) => {
-  const requestId = randomUUID();
-  response.locals.requestId = requestId;
-  response.setHeader("X-Request-Id", requestId);
-  next();
-});
-app.use(helmet());
-app.use(cors({ origin: new URL(env.FRONTEND_ORIGIN).origin, credentials: true }));
-app.use("/api/v1/health", healthRouter);
+  app.get("/api-docs/openapi.json", (_request, response) => response.json(openapi));
+  app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openapi, {
+    swaggerOptions: { validatorUrl: null, supportedSubmitMethods: ["get"] },
+  }));
+  app.use("/api/v1/health", createHealthRouter(checkReadiness));
+  app.use(notFound);
+  app.use(errorHandler);
+  return app;
+}
 
-app.use((_request, response) => {
-  response.status(404).json({
-    success: false,
-    message: "Route not found",
-    error: { code: "NOT_FOUND", details: null },
-    requestId: response.locals.requestId,
-  });
-});
-
-const handleError: ErrorRequestHandler = (_error, _request, response, next) => {
-  if (response.headersSent) {
-    next(_error);
-    return;
-  }
-
-  const { requestId } = response.locals;
-  logger.error("Unhandled API error", { requestId });
-  response.status(500).json({
-    success: false,
-    message: "Unexpected API error",
-    error: { code: "INTERNAL_ERROR", details: null },
-    requestId,
-  });
-};
-app.use(handleError);
+export const app = createApp();
