@@ -55,7 +55,7 @@ describe("application foundation", () => {
   });
 
   test("unknown and planned routes return the standard 404", async () => {
-    expectFailure(await request(app).post("/api/v1/auth/login"), 404, "NOT_FOUND");
+    expectFailure(await request(app).post("/api/v1/non-existent-route"), 404, "NOT_FOUND");
   });
 
   test("malformed JSON and oversized bodies are handled centrally", async () => {
@@ -80,7 +80,7 @@ describe("application foundation", () => {
     expect(ui.headers["content-security-policy"]).toContain("script-src 'self'");
     await request(app).get("/api-docs/swagger-ui-init.js").expect(200);
     const spec = await request(app).get("/api-docs/openapi.json").expect(200);
-    expect(Object.keys(spec.body.paths)).toEqual(["/health/live", "/health/ready"]);
+    expect(Object.keys(spec.body.paths)).toEqual(["/auth/register", "/auth/login", "/auth/logout", "/health/live", "/health/ready"]);
     expect(spec.body.components.securitySchemes.cookieAuth.in).toBe("cookie");
   });
 });

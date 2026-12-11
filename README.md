@@ -46,7 +46,7 @@ $env:NODE_ENV = 'production'
 npm.cmd start --workspace @ums/backend
 ```
 
-The default tests use isolated fixtures and make no application database writes. The opt-in MySQL suite has separate setup requirements below. The API exposes health and documentation. Protected RBAC endpoints are planned after authentication.
+The default tests use isolated fixtures and make no application database writes. The opt-in MySQL suite has separate setup requirements below. The API exposes health, documentation, and core authentication. Protected RBAC endpoints remain planned.
 
 ## Initialize roles and permissions
 
@@ -121,3 +121,39 @@ Use controlled public messages for HTTP errors. Internal messages, causes and st
 The runtime and Prisma CLI derive host, port, credentials and schema from the same `DATABASE_URL`. Use a plain MySQL URL for the common local configuration. Runtime defaults to two-second connect, acquire and socket settings with a five-connection pool. An explicit positive `connect_timeout` is interpreted in seconds for CLI parity. Runtime recognizes `sslaccept=strict` and the legacy runtime flag `ssl=true`, with certificate verification retained. Unsupported certificate options (`sslcert`, `sslidentity`, `sslpassword`), conflicting TLS flags and insecure certificate acceptance are rejected by the runtime. The CLI interprets its own connection options. For example, `pool_timeout`, `connection_limit` and `socket_timeout` do not change the runtime adapter's fixed pool and socket settings. Validate paired runtime and CLI settings on the intended database before using a custom TLS configuration.
 
 Deferred work includes configurable bcrypt cost and benchmarking, inherited readiness drain tracking, Redis readiness log routing, request abort logging, and formal OpenAPI response validation. Phase 3 must supply trusted authentication and session checks before protected routes are mounted.
+
+## Phase 3.1 API design addendum
+
+This decision updates API Design v1.0 page 2. Registration requires `name`, `email`, `password`, and `confirmPassword`. Zod rejects unknown fields. Registration returns 201 with safe account fields and does not send verification email or establish a session. New accounts require a later verified lifecycle transition before login.
+
+| Endpoint | Success | Browser requirements |
+|---|---|---|
+| POST `/api/v1/auth/register` | 201, registered account | Exact trusted `Origin`. Five requests per socket IP per hour. |
+| POST `/api/v1/auth/login` | 200, `data.user` and `data.csrfCredential` | Exact trusted `Origin`. Five failed attempts per normalized account per 15 minutes and 25 attempts per socket IP by default. |
+| POST `/api/v1/auth/logout` | 200, owned session revoked and cookie cleared | Exact trusted `Origin`, current access cookie and `X-CSRF-Token`. No body is required. |
+
+Keep the CSRF credential in memory and discard it on logout. After reload or CSRF expiry, sign in again to establish a fresh session and credential. There is no credential recovery endpoint. An older session expires naturally unless it is still accessible with its own credential and revoked. Logout returns 401 for missing, malformed, expired, revoked or concurrently revoked credentials. It returns 403 for an ineligible account, rejected Origin or failed CSRF validation. Failed requests do not clear the cookie or claim revocation. On a persistence error, retry with the original credentials when the service recovers. A request that already passed its session check can remain in flight.
+
+The HttpOnly access cookie is host-only with Path `/api/v1` and SameSite=Lax. It is Secure in production. Authentication responses use `Cache-Control: no-store`. The cookie and CSRF expiration are bounded by the signed JWT expiration. The JWT and CSRF credential are signed before the login transaction persists the session. The credentials are delivered only after commit. HTTP delivery is outside the database transaction. Signed session-bound CSRF mitigates cross-site requests. Script running on the trusted origin can still act on behalf of the browser.
+
+Set a trusted `Origin` header explicitly in Postman or another non-browser client. For Swagger hosted on localhost, include the Swagger page's own origin in the local `FRONTEND_ORIGIN` list. Production requires trusted HTTPS origins. Browser preflight does not need cookies or CSRF. The limited operations for verified pending and rejected Users are own status, permitted rejection resubmission, and logout. Only logout is mounted in this phase. A suspended account stays denied until an explicit authorized lifecycle transition, including after its suspension timestamp has passed.
+
+The limiter is process-local and resets on restart. A configurable IP threshold defaults to 25 per 15 minutes. Successful login releases its account reservation and preserves prior failures until they expire. It also preserves IP attempt counts. At memory capacity new keys receive 429 with Retry-After until cleanup frees space. Express retains the default untrusted proxy policy and ignores caller-supplied forwarding headers. Deployment behind a reverse proxy will need an explicit trusted-proxy decision. Password costs 10–14 are supported and default to 12. A benchmark on the intended deployment is still needed.
+
+### Local authentication configuration
+
+Set `JWT_ACCESS_SECRET` and `CSRF_SIGNING_SECRET` in the ignored `backend/.env` before starting the app. Generate them independently using a local cryptographic generator such as Node's `crypto.randomBytes(32).toString("hex")`, and transfer the outputs directly into your local secret configuration without sharing or logging the values. Both must be distinct 64-character hex strings. The access token lifetime is fixed at 15 minutes and bounded by `AUTH_SESSION_SECONDS`. `CSRF_SECONDS` cannot exceed the session lifetime. `JWT_ISSUER`, `JWT_AUDIENCE`, `BCRYPT_COST`, `AUTH_LOGIN_IP_LIMIT`, `AUTH_RATE_CAPACITY`, and `AUTH_RATE_SWEEP_SECONDS` have documented defaults in `backend/.env.example`.
+
+### Phase 3.1 MySQL verification
+
+Use the same explicitly authorized empty and migrated `_rbac_test` database described above. Run the RBAC and authentication suites separately. Supply `TEST_DATABASE_URL` and `TEST_DATABASE_CONFIRM` without printing credentials. Set `NODE_ENV=test` and `RUN_AUTH_MYSQL=1` in a disposable shell, leave `RUN_RBAC_MYSQL` unset, build the backend, and run the following from `backend`.
+
+```powershell
+node --experimental-vm-modules ../node_modules/jest/bin/jest.js --runInBand tests/integration/auth-mysql.test.mjs
+```
+
+The opt-in suite checks concurrent normalized registration, controlled rollback, login/session persistence, ownership and revocation. Normal `npm.cmd test` does not opt in. Provisioning and applying migrations to a test schema requires separate authorization.
+
+### Interactive local Swagger
+
+Run with `NODE_ENV=development`. Add the exact Swagger origin (normally `http://localhost:3000`) to the existing `FRONTEND_ORIGIN` list in `backend/.env` and restart the API. Open `/api-docs/` on that hostname, expand an operation, choose **Try it out**, and then choose **Execute**. Browser POSTs supply Origin automatically. Registration creates an unverified account, so use an existing eligible account to test login. For logout, copy `data.csrfCredential` from the login response into **Authorize > csrfAuth**. Leave `cookieAuth` blank so the browser uses the HttpOnly cookie from login. Clear the Swagger CSRF authorization after logout.

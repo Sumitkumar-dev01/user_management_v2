@@ -1,4 +1,4 @@
-import bcrypt from "bcrypt";
+import { hashPassword } from "../utils/index.js";
 import { ROLES } from "../constants/index.js";
 import type { BootstrapSuperAdminDto } from "../dto/index.js";
 import { BadRequestError, ConflictError } from "../errors/index.js";
@@ -15,14 +15,14 @@ export interface BootstrapTransaction {
 type RunTransaction = <T>(operation: (repositories: BootstrapTransaction) => Promise<T>) => Promise<T>;
 
 export async function bootstrapFirstSuperAdmin(
-  input: BootstrapSuperAdminDto, verifiedEmail: string | undefined, transaction: RunTransaction,
+  input: BootstrapSuperAdminDto, verifiedEmail: string | undefined, transaction: RunTransaction, bcryptCost?: number,
 ) {
   const { name, email, password } = bootstrapSuperAdminSchema.parse(input);
   if (verifiedEmail?.trim().toLowerCase() !== email) {
     throw new BadRequestError("Attest to email ownership with BOOTSTRAP_VERIFIED_EMAIL.");
   }
   // Hash outside the transaction to avoid holding the role lock during bcrypt.
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await hashPassword(password, bcryptCost);
 
   try {
     return await transaction(async ({ roles, users, catalog }) => {

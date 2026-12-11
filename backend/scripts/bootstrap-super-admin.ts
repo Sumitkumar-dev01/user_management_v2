@@ -68,7 +68,7 @@ async function main() {
     roles: new RoleRepository(tx),
     users: new UserRepository(tx),
     catalog: new RbacCatalogRepository(tx),
-  }), { isolationLevel: "ReadCommitted", timeout: 10000 }));
+  }), { isolationLevel: "ReadCommitted", timeout: 10000 }), env.BCRYPT_COST);
   console.log("Initial Super Admin created.");
 }
 
