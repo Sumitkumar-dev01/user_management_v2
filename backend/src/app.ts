@@ -7,6 +7,8 @@ import { env } from "./config/env.js";
 import { openapi } from "./config/openapi.js";
 import { errorHandler, notFound, requestContext } from "./middlewares/index.js";
 import { createHealthRouter } from "./routes/index.js";
+import { createHealthController } from "./controllers/health.controller.js";
+import { isReady } from "./services/index.js";
 
 export function createApp(checkReadiness?: () => Promise<boolean>) {
   const app = express();
@@ -29,7 +31,7 @@ export function createApp(checkReadiness?: () => Promise<boolean>) {
   app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openapi, {
     swaggerOptions: { validatorUrl: null, supportedSubmitMethods: ["get"] },
   }));
-  app.use("/api/v1/health", createHealthRouter(checkReadiness));
+  app.use("/api/v1/health", createHealthRouter(createHealthController(checkReadiness ?? isReady)));
   app.use(notFound);
   app.use(errorHandler);
   return app;

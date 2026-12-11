@@ -1,6 +1,6 @@
 import type { RequestHandler, Response } from "express";
 import type { ParamsDictionary, Query } from "express-serve-static-core";
-import type { z } from "zod";
+import { z } from "zod";
 import { ValidationError } from "../errors/index.js";
 
 type Location = "body" | "params" | "query";
@@ -27,7 +27,10 @@ export function validateRequest<const S extends Schemas>(
         parsed[location] = result.data;
       } else {
         details.push(...result.error.issues.map((issue) => ({
-          location, path: issue.path.map(String).join("."), code: issue.code,
+          location,
+          path: typeof issue.path[0] === "string" && schema instanceof z.ZodObject &&
+            Object.hasOwn(schema.shape, issue.path[0]) ? issue.path[0] : "",
+          code: issue.code,
         })));
       }
     }

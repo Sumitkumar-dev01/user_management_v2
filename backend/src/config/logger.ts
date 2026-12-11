@@ -2,14 +2,14 @@ import winston from "winston";
 import DailyRotateFile from "winston-daily-rotate-file";
 import { env } from "./env.js";
 
-const sensitiveKey = /password|secret|token|cookie|authorization|database.?url|connection.?string|credential|headers|body/i;
+const sensitiveKey = /password|secret|token|cookie|authorization|database.?url|connection.?string|credential|headers|body|^(?:stack|cause)$/i;
 const redactText = (value: string) => value
   .replace(/\b(?:mysql|mariadb|rediss?):\/\/[^\s"'<>]+/gi, "[REDACTED]")
   .replace(/\b(?:Bearer|Basic)\s+[^\s,;]+/gi, "[REDACTED]");
 
 function redact(value: unknown): unknown {
   if (typeof value === "string") return redactText(value);
-  if (value instanceof Error) return { name: value.name };
+  if (value instanceof Error) return { type: "Error" };
   if (Array.isArray(value)) return value.map(redact);
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([key, entry]) =>

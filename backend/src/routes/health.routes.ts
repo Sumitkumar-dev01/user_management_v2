@@ -1,20 +1,9 @@
 import { Router } from "express";
-import { ServiceUnavailableError } from "../errors/index.js";
-import { isReady } from "../services/index.js";
-import { sendSuccess } from "../utils/index.js";
+import type { createHealthController } from "../controllers/health.controller.js";
 
-export function createHealthRouter(checkReadiness = isReady) {
+export function createHealthRouter(controller: ReturnType<typeof createHealthController>) {
   const router = Router();
-
-  router.get("/live", (_request, response) => {
-    sendSuccess(response, "API is live", { status: "live" });
-  });
-
-  router.get("/ready", async (_request, response) => {
-    response.setHeader("Cache-Control", "no-store");
-    if (!await checkReadiness()) throw new ServiceUnavailableError();
-    sendSuccess(response, "API is ready", { status: "ready" });
-  });
-
+  router.get("/live", controller.getLiveness);
+  router.get("/ready", controller.getReadiness);
   return router;
 }
